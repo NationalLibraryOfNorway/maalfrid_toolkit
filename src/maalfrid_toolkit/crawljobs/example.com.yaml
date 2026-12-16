@@ -1,6 +1,6 @@
 jobid: 1
 domain: example.com
-crawler: wget
+crawler: never_render
 seed: https://example.com
 span_hosts: true
 crawl_depth: 12

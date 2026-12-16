@@ -4,7 +4,7 @@ Place config files for crawljobs in this folder. maalfrid_toolkit is based on fo
 ```yaml
 jobid: 1 # your internal identifier for the job
 domain: example.com # the domain you want to restrict the crawl job to
-crawler: wget # the crawler to use (wget or browsertrix)
+crawler: crawler mode to use (never_render or always_render)
 seed: https://example.com # the seed to start from
 span_hosts: true # include sub-domains?
 crawl_depth: 12 # the depth of the crawl within the domain
