@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import uuid
@@ -9,6 +10,7 @@ from datetime import datetime
 import yaml
 
 import maalfrid_toolkit.config as c
+from maalfrid_toolkit import render
 
 # create start timestamp
 timestamp = datetime.now()
@@ -49,6 +51,15 @@ def get_collection_name(prefix, domain_name):
     collection_name = '%s-%s-%s-%s' % (prefix, timestamp_string, instance_id, domain_name)
     return collection_name
 
+def config_value(path, name):
+    """Returns the value of a setting in a wgetrc-style file (e.g. reject_regex), or None."""
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            key, sep, value = line.partition("=")
+            if sep and not key.strip().startswith("#") and key.strip().lower().replace("-", "_") == name:
+                return value.strip()
+    return None
+
 def run_wget(crawljob_config):
     # first check if the crawljob is enabled
     if crawljob_config["enabled"] == False:
@@ -71,9 +82,9 @@ def run_wget(crawljob_config):
         span_hosts_clause = ''
 
     if crawljob_config["ignore_robotstxt"] == True:
-        robotstxt_clause = "-e robots=off"
+        robotstxt_clause = ['-e', 'robots=off']
     else:
-        robotstxt_clause = ""
+        robotstxt_clause = []
 
     if crawljob_config["exclude_subdomains"] != [None]:
         exclude_subdomains_clause = '--exclude-domains=%s' % (','.join(crawljob_config["exclude_subdomains"]))
@@ -86,7 +97,10 @@ def run_wget(crawljob_config):
         exclude_paths_clause = ''
 
     if crawljob_config["exclude_urls"] != [None]:
-        exclude_urls_clause = '--reject-regex=%s' % ('|'.join(crawljob_config["exclude_urls"]))
+        # wget keeps a single reject pattern and the command line overrides wget_warc.conf,
+        # so the global reject_regex from the config is merged with the job's own patterns
+        global_regex = config_value(os.path.join(c.current_dir, 'crawljobs', 'wget_warc.conf'), 'reject_regex')
+        exclude_urls_clause = '--reject-regex=%s' % ('|'.join(([global_regex] if global_regex else []) + crawljob_config["exclude_urls"]))
     else:
         exclude_urls_clause = ''
 
@@ -94,28 +108,57 @@ def run_wget(crawljob_config):
 
     path_to_tempstore_folder = "%s/tempstore/%s" % (path_to_output_folder, warc_filename)
 
+    # render proxy: never_render runs wget without a proxy; always_render renders every HTML page
+    render_mode = crawljob_config.get("render_mode") or c.render_mode
+    if render_mode not in render.RENDER_MODES:
+        print("Crawljob %s for %s has an unknown render_mode '%s' (use one of %s), exiting." % (crawljob_config["jobid"], crawljob_config["domain"], render_mode, ', '.join(render.RENDER_MODES)))
+        sys.exit(1)
+    # the proxy checks certificates as wget would (check_certificate in wget_warc.conf, on by default)
+    check_certificate = (config_value(os.path.join(path_to_crawljobs_folder, 'wget_warc.conf'), 'check_certificate') or 'on').lower() not in ('off', '0', 'no', 'false')
+    proxy_proc, proxy_clause = None, []
+    if render_mode == "always_render":
+        try:
+            proxy_proc, proxy_clause = render.start_for_wget('%s/%s.mitm.log' % (path_to_logs_folder, warc_filename), check_certificate)
+        except (RuntimeError, OSError) as e:
+            # no silent fallback to wget without rendering: log the failed start and stop
+            print("domain %s: render proxy failed to start: %s" % (crawljob_config["domain"], e))
+            event_fail_log = {"instance_id": instance_id, "crawler": "wget", "jobid": crawljob_config["jobid"], "domain": crawljob_config["domain"], "event": "end", "status_code": "render proxy failed", "render_mode": render_mode, "error": str(e), "timestamp": datetime.strftime(datetime.now(), format='%Y%m%d_%H%M%S')}
+            with open('%s/%s.jsonl' % (path_to_logs_folder, warc_filename), 'a') as f:
+                f.write(json.dumps(event_fail_log) + "\n")
+            sys.exit(1)
+
+    # wget writes its own log to the logs folder (as the proxy does), next to the event log
+    wget_log = '%s/%s.wget.log' % (path_to_logs_folder, warc_filename)
+
     # initiate wget using subprocess
     try:
-        args = [c.wget_location, '--config=%s/wget_warc.conf' % (path_to_crawljobs_folder), '--level=%s' % (crawljob_config["crawl_depth"]), *([span_hosts_clause] if span_hosts_clause else []), *([robotstxt_clause] if robotstxt_clause else []), '-P%s' % (path_to_tempstore_folder), '-D%s' % (crawljob_config["domain"]), *([exclude_subdomains_clause] if exclude_subdomains_clause else []), *([exclude_paths_clause] if exclude_paths_clause else []), *([exclude_urls_clause] if exclude_urls_clause else []), '--warc-file=%s/%s' % (path_to_output_folder, warc_filename), crawljob_config["seed"]]
+        args = [c.wget_location, '--output-file=%s' % wget_log, '--config=%s/wget_warc.conf' % (path_to_crawljobs_folder), '--level=%s' % (crawljob_config["crawl_depth"]), *([span_hosts_clause] if span_hosts_clause else []), *robotstxt_clause, '-P%s' % (path_to_tempstore_folder), '-D%s' % (crawljob_config["domain"]), *([exclude_subdomains_clause] if exclude_subdomains_clause else []), *([exclude_paths_clause] if exclude_paths_clause else []), *([exclude_urls_clause] if exclude_urls_clause else []), *proxy_clause, '--warc-file=%s/%s' % (path_to_output_folder, warc_filename), crawljob_config["seed"]]
 
         # write log entry
-        event_start_log = {"instance_id": instance_id, "crawler": "wget", "jobid": crawljob_config["jobid"], "domain": crawljob_config["domain"], "event": "start", "timestamp": timestamp_string, "args": ' '.join(args)}
+        event_start_log = {"instance_id": instance_id, "crawler": "wget", "jobid": crawljob_config["jobid"], "domain": crawljob_config["domain"], "event": "start", "timestamp": timestamp_string, "render_mode": render_mode, "args": ' '.join(args)}
         with open('%s/%s.jsonl' % (path_to_logs_folder, warc_filename), 'a') as f:
             f.write(json.dumps(event_start_log) + "\n")
 
         print("Crawling", crawljob_config["domain"], "with ID:", instance_id)
+        # stdout/stderr only hold what wget prints before its log file is open (e.g. config errors)
         p = subprocess.run(args, capture_output=True, timeout=timeout_seconds)
 
         if p.returncode == 0:
-            print("domain %s: SUCCESS, returned: %s" % (crawljob_config["domain"], str(p.stdout)))
+            print("domain %s: SUCCESS, log: %s" % (crawljob_config["domain"], wget_log))
         elif p.returncode <= 125:
-            print("domain %s: FAIL, exit-code=%d error = %s" % (crawljob_config["domain"], p.returncode, str(p.stderr)))
+            print("domain %s: FAIL, exit-code=%d, log: %s %s" % (crawljob_config["domain"], p.returncode, wget_log, p.stderr.decode('utf-8', 'replace').strip()))
     except subprocess.TimeoutExpired:
         print("timeout of", str(timeout_seconds), "expired on domain", crawljob_config["domain"])
         status_code = "-15"
+    except SystemExit:
+        # stopped from outside (SIGTERM/SIGHUP, e.g. by GNU parallel): subprocess.run has killed wget,
+        # finally stops the proxy and its browser, logs the end and moves the WARC files as usual
+        print("domain %s: terminated" % (crawljob_config["domain"]))
+        status_code = "terminated"
     except:
         print("an unknown problem occured when downloading", crawljob_config["domain"])
     finally:
+        render.stop_render_proxy(proxy_proc)
         timestamp_end = datetime.now()
         timestamp_end_string = datetime.strftime(timestamp_end, format='%Y%m%d_%H%M%S')
 
@@ -150,7 +193,14 @@ def run_wget(crawljob_config):
         except FileNotFoundError:
             print("domain %s: could not remove tempstore folder %s (was never created?)" % (crawljob_config["domain"], path_to_tempstore_folder))
 
+def stop_on_signal(signum, frame):
+    # turn SIGTERM/SIGHUP into a normal exit, so cleanup in finally runs instead of leaving the proxy behind
+    sys.exit(128 + signum)
+
 def run():
+    signal.signal(signal.SIGTERM, stop_on_signal)
+    signal.signal(signal.SIGHUP, stop_on_signal)
+
     # take configuration from argument
     crawljob_config_path = sys.argv[1]
 
@@ -158,15 +208,7 @@ def run():
     crawljob_config = parse_configuration(crawljob_config_path)
 
     if crawljob_config:
-        try:
-            crawler = crawljob_config["crawler"]
-        except:
-            crawler = "wget"
-
-        if crawler == "wget":
-            run_wget(crawljob_config)
-        elif crawler == "browsertrix":
-            run_browsertrix(crawljob_config)
+        run_wget(crawljob_config)
 
 if __name__ == '__main__':
     run()

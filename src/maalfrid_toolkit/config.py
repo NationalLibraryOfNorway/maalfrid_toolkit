@@ -1,4 +1,5 @@
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -45,6 +46,11 @@ user_agent = os.getenv("MAALFRID_TOOLKIT_USER_AGENT", "test-agent")
 prefix = os.getenv("MAALFRID_TOOLKIT_CRAWL_PREFIX", "test-prefix")
 crawlhost = os.getenv("MAALFRID_TOOLKIT_CRAWL_HOST", 'localhost')
 wget_location = os.getenv("MAALFRID_TOOLKIT_WGET_LOCATION", "wget")
+
+# render proxy options (mitmproxy + Playwright, see render_proxy.py)
+mitmdump_location = os.getenv("MAALFRID_TOOLKIT_MITMDUMP_LOCATION", "mitmdump")
+mitmproxy_ca_cert = os.getenv("MAALFRID_TOOLKIT_MITMPROXY_CA_CERT", os.path.expanduser("~/.mitmproxy/mitmproxy-ca-cert.pem"))
+render_mode = os.getenv("MAALFRID_TOOLKIT_RENDER_MODE", "never_render")
 
 # DB options (use environment variables)
 database = os.getenv("MAALFRID_TOOLKIT_POSTGRES_DB", "")
