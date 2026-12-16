@@ -1,6 +1,6 @@
 jobid: 1
 domain: example.com
-crawler: never_render
+render_mode: never_render
 seed: https://example.com
 span_hosts: true
 crawl_depth: 12
