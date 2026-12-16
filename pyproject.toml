@@ -36,13 +36,17 @@ dependencies = [
     "beautifulsoup4>=4.14.2",
     "pygtrie>=2.5.0",
 ]
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.12,<3.13"
 readme = "README.md"
 license-files = ["LICENSE.txt", "src/justext/LICENSE"]
 
 [project.optional-dependencies]
 glotlid = ["fasttext>=0.9.3", "huggingface-hub>=0.26.3"]
 htmldate = ["htmldate>=1.9.3"]
+render = [
+    "mitmproxy>=12",
+    "playwright>=1.65",
+]
 
 [project.urls]
 repository = "https://github.com/NationalLibraryOfNorway/maalfrid_toolkit"
