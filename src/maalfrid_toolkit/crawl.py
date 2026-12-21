@@ -8,9 +8,10 @@ import uuid
 from datetime import datetime
 
 import yaml
+from urllib.parse import urlsplit
 
 import maalfrid_toolkit.config as c
-from maalfrid_toolkit import render
+from maalfrid_toolkit import render, sitemap
 
 # create start timestamp
 timestamp = datetime.now()
@@ -127,15 +128,39 @@ def run_wget(crawljob_config):
                 f.write(json.dumps(event_fail_log) + "\n")
             sys.exit(1)
 
+    # use_sitemap: wget starts from a local hub page that links to the seed and to every sitemap URL. wget then treats
+    # them as links found on one page: its rules apply to each, nothing is fetched twice, and their links are followed
+    # as usual. The hub is one level above the seed (level + 1) and on another host (-H; when the job does not span
+    # hosts, -D is narrowed to the seed's host after redirects). Its records in the WARC have 127.0.0.1 as target.
+    # A sitemap that cannot be read never stops the crawl; the job then runs from the seed alone.
+    seed, domain, level, hub, sitemap_count = crawljob_config["seed"], crawljob_config["domain"], crawljob_config["crawl_depth"], None, None
+    if crawljob_config.get("use_sitemap"):
+        try:
+            user_agent = config_value(os.path.join(path_to_crawljobs_folder, 'wget_warc.conf'), 'user_agent') or 'Wget'
+            final_seed, urls = sitemap.collect(seed, user_agent, check_certificate)
+            with open('%s/%s.sitemap.txt' % (path_to_logs_folder, warc_filename), 'w', encoding='utf-8') as f:
+                f.writelines(u + '\n' for u in urls)
+            sitemap_count = len(urls)
+            print("domain %s: %d sitemap URLs" % (crawljob_config["domain"], sitemap_count))
+            if urls:
+                hub, seed = sitemap.start_hub([final_seed] + urls)
+                level = int(level) + 1
+                if not span_hosts_clause:
+                    span_hosts_clause, domain = '-H', urlsplit(final_seed).hostname
+                if proxy_clause:
+                    proxy_clause = proxy_clause + ['-e', 'no_proxy=127.0.0.1']
+        except Exception as e:
+            print("domain %s: sitemap failed, crawling from the seed only: %s" % (crawljob_config["domain"], e))
+
     # wget writes its own log to the logs folder (as the proxy does), next to the event log
     wget_log = '%s/%s.wget.log' % (path_to_logs_folder, warc_filename)
 
     # initiate wget using subprocess
     try:
-        args = [c.wget_location, '--output-file=%s' % wget_log, '--config=%s/wget_warc.conf' % (path_to_crawljobs_folder), '--level=%s' % (crawljob_config["crawl_depth"]), *([span_hosts_clause] if span_hosts_clause else []), *robotstxt_clause, '-P%s' % (path_to_tempstore_folder), '-D%s' % (crawljob_config["domain"]), *([exclude_subdomains_clause] if exclude_subdomains_clause else []), *([exclude_paths_clause] if exclude_paths_clause else []), *([exclude_urls_clause] if exclude_urls_clause else []), *proxy_clause, '--warc-file=%s/%s' % (path_to_output_folder, warc_filename), crawljob_config["seed"]]
+        args = [c.wget_location, '--output-file=%s' % wget_log, '--config=%s/wget_warc.conf' % (path_to_crawljobs_folder), '--level=%s' % level, *([span_hosts_clause] if span_hosts_clause else []), *robotstxt_clause, '-P%s' % (path_to_tempstore_folder), '-D%s' % domain, *([exclude_subdomains_clause] if exclude_subdomains_clause else []), *([exclude_paths_clause] if exclude_paths_clause else []), *([exclude_urls_clause] if exclude_urls_clause else []), *proxy_clause, '--warc-file=%s/%s' % (path_to_output_folder, warc_filename), seed]
 
         # write log entry
-        event_start_log = {"instance_id": instance_id, "crawler": "wget", "jobid": crawljob_config["jobid"], "domain": crawljob_config["domain"], "event": "start", "timestamp": timestamp_string, "render_mode": render_mode, "args": ' '.join(args)}
+        event_start_log = {"instance_id": instance_id, "crawler": "wget", "jobid": crawljob_config["jobid"], "domain": crawljob_config["domain"], "event": "start", "timestamp": timestamp_string, "render_mode": render_mode, "sitemap_urls": sitemap_count, "args": ' '.join(args)}
         with open('%s/%s.jsonl' % (path_to_logs_folder, warc_filename), 'a') as f:
             f.write(json.dumps(event_start_log) + "\n")
 
@@ -159,6 +184,7 @@ def run_wget(crawljob_config):
         print("an unknown problem occured when downloading", crawljob_config["domain"])
     finally:
         render.stop_render_proxy(proxy_proc)
+        sitemap.stop_hub(hub)
         timestamp_end = datetime.now()
         timestamp_end_string = datetime.strftime(timestamp_end, format='%Y%m%d_%H%M%S')
 
