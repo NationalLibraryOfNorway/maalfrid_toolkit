@@ -39,9 +39,9 @@ def return_stoplists():
     return stoplists
 
 def detect_and_decode(data, is_html=False):
-    """ This function tries to detect the encoding of a byte string and decode it"""
+    """ This function tries to detect the encoding of a byte string and decode it; returns (text, encoding), or (None, None) if it fails"""
     if not data:
-        return None
+        return None, None
 
     # first try: strict utf-8
     # this is cheap, and very robust
@@ -52,16 +52,16 @@ def detect_and_decode(data, is_html=False):
         pass
 
     # second try: UnicodeDammit
-    # passing is_htnl = True will intstruct UnicodeDammit to also consider
+    # passing is_html = True will instruct UnicodeDammit to also consider
     # the declared encoding in the HTML header
     try:
         decoded = UnicodeDammit(data, is_html=is_html)
     except Exception:
         logger.warning("UnicodeDammit failed", exc_info=True)
-        return None
+        return None, None
 
     if decoded.unicode_markup is None:
-        return None
+        return None, None
 
     # fallback for Windows-1252
     if decoded.original_encoding in ("iso-8859-1", "latin-1", "latin1"):
