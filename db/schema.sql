@@ -18,9 +18,6 @@ CREATE TABLE simhash (fulltext_id INT PRIMARY KEY REFERENCES fulltext(fulltext_i
 
 -- WARCINFO
 CREATE TABLE warcinfo(running_id SERIAL, crawl_id INT, type text, record_id text, concurrent_to text, target_uri text, date text, estimated_date text, title text, extracted_metadata jsonb, content_hash text, payload_digest text, content_type text, content_length bigint, response_mime_type text, response_status text, redirect_location text, warc_file_id int REFERENCES warc_files(warc_file_id), fulltext_id integer REFERENCES fulltext(fulltext_id)) PARTITION BY LIST(crawl_id);
-
--- CREATE PARTITIONS
-CREATE TABLE warcinfo_maalfrid_1 PARTITION OF warcinfo FOR VALUES IN (1);
 ALTER TABLE warcinfo ADD CONSTRAINT warcinfo_record_id_key UNIQUE(record_id,crawl_id);
 ALTER TABLE warcinfo ADD CONSTRAINT running_id_crawl_id PRIMARY KEY(running_id,crawl_id);
 

@@ -31,10 +31,12 @@ def parse_args():
     parser.add_argument('--dedup_paragraphs', action="store_true", help='Find boilerplate paragraphs per domain and document type and store documents without them')
     parser.add_argument('--detect_near_duplicates_clean', action="store_true", help='As --detect_near_duplicates, but compare simhashes of documents without boilerplate (run --dedup_paragraphs first)')
     parser.add_argument('--crawl_id', type=int, help='Override crawl_id from config.py')
+    parser.add_argument('--create_crawl', type=str, metavar='NAME', help='Register a new crawl with this name and create its warcinfo partition (run once, before --warc_file)')
+    parser.add_argument('--year', type=int, help='With --create_crawl: the year of the crawl')
         
     args = parser.parse_args()
 
-    if not args.warc_file and not args.classify and not args.detect_near_duplicates and not args.insert_new_crawl and not args.insert_new_simhashes and not args.transfer_block_lists and not args.dedup_paragraphs and not args.detect_near_duplicates_clean:
+    if not args.warc_file and not args.classify and not args.detect_near_duplicates and not args.insert_new_crawl and not args.insert_new_simhashes and not args.transfer_block_lists and not args.dedup_paragraphs and not args.detect_near_duplicates_clean and not args.create_crawl:
         parser.print_help()
         parser.exit()
 
@@ -106,6 +108,28 @@ def write_warcinfo_record(con, record, fulltext_id):
         args = (c.crawl_id, record.rec_headers.get('WARC-Type'), record.rec_headers.get('WARC-Record-ID'), record.rec_headers.get('WARC-Concurrent-To'), record.rec_headers.get('WARC-Target-URI'), record.rec_headers.get('WARC-Date'), record.estimated_date, record.title, Json(record.metadata), record.content_hash, record.rec_headers.get('WARC-Payload-Digest'), record.rec_headers.get('Content-Type'), record.rec_headers.get('Content-Length'), response_mime_type, response_status, redirect_location, record.warc_file_id, fulltext_id)
 
         cur.execute(warcinfo_sql, args)
+
+def get_latest_crawl_id():
+    """ The newest registered crawl """
+    with db_connect() as con:
+        with con.cursor() as cur:
+            cur.execute("SELECT max(crawl_id) FROM crawls;")
+            crawl_id = cur.fetchone()[0]
+
+    if crawl_id is None:
+        raise SystemExit("No crawl registered, run --create_crawl first")
+    return crawl_id
+
+def create_crawl(name, year):
+    """ Registers a new crawl with the next free id and creates its warcinfo partition """
+    with db_connect() as con:
+        with con.cursor() as cur:
+            cur.execute("INSERT INTO crawls(crawl_id, name, year) SELECT coalesce(max(crawl_id), 0) + 1, %s, %s FROM crawls RETURNING crawl_id;", (name, year))
+            crawl_id = cur.fetchone()[0]
+            cur.execute("CREATE TABLE warcinfo_maalfrid_%s PARTITION OF warcinfo FOR VALUES IN (%s);", (crawl_id, crawl_id))
+        con.commit()
+
+    print("Created crawl", crawl_id, name)
 
 def insert_new_crawl():
     """ Insert paths (= URLs within a domain) from warcinfo and deduplicate per domain"""
@@ -588,6 +612,8 @@ def process_warcs(args):
 def run(args):
     if args.crawl_id:
         c.crawl_id = args.crawl_id
+    elif not args.create_crawl:
+        c.crawl_id = get_latest_crawl_id()
 
     if args.warc_file:
         process_warcs(args=args)
@@ -605,6 +631,8 @@ def run(args):
         transfer_block_lists()
     elif args.dedup_paragraphs == True:
         dedup_paragraphs()
+    elif args.create_crawl:
+        create_crawl(name=args.create_crawl, year=args.year)
     
 
 if __name__ == '__main__':
