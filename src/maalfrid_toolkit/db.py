@@ -1,3 +1,4 @@
+import os
 import psycopg2 as pg
 from psycopg2.extras import RealDictCursor, Json
 import argparse
@@ -33,10 +34,11 @@ def parse_args():
     parser.add_argument('--crawl_id', type=int, help='Override crawl_id from config.py')
     parser.add_argument('--create_crawl', type=str, metavar='NAME', help='Register a new crawl with this name and create its warcinfo partition (run once, before --warc_file)')
     parser.add_argument('--year', type=int, help='With --create_crawl: the year of the crawl')
+    parser.add_argument('--init_db', type=str, metavar='DIR', help='Create tables, indices and views in an empty database from the SQL files in DIR (e.g. db/)')
         
     args = parser.parse_args()
 
-    if not args.warc_file and not args.classify and not args.detect_near_duplicates and not args.insert_new_crawl and not args.insert_new_simhashes and not args.transfer_block_lists and not args.dedup_paragraphs and not args.detect_near_duplicates_clean and not args.create_crawl:
+    if not args.warc_file and not args.classify and not args.detect_near_duplicates and not args.insert_new_crawl and not args.insert_new_simhashes and not args.transfer_block_lists and not args.dedup_paragraphs and not args.detect_near_duplicates_clean and not args.init_db and not args.create_crawl:
         parser.print_help()
         parser.exit()
 
@@ -108,6 +110,19 @@ def write_warcinfo_record(con, record, fulltext_id):
         args = (c.crawl_id, record.rec_headers.get('WARC-Type'), record.rec_headers.get('WARC-Record-ID'), record.rec_headers.get('WARC-Concurrent-To'), record.rec_headers.get('WARC-Target-URI'), record.rec_headers.get('WARC-Date'), record.estimated_date, record.title, Json(record.metadata), record.content_hash, record.rec_headers.get('WARC-Payload-Digest'), record.rec_headers.get('Content-Type'), record.rec_headers.get('Content-Length'), response_mime_type, response_status, redirect_location, record.warc_file_id, fulltext_id)
 
         cur.execute(warcinfo_sql, args)
+
+def init_db(db_dir):
+    """ Creates tables, indices and views from the SQL files in db_dir in an empty database, and the empty fulltext as fulltext_id 1 """
+    with db_connect() as con:
+        with con.cursor() as cur:
+            for sql_file in ['schema.sql', 'indices.sql', 'views.sql']:
+                print("Running", sql_file)
+                with open(os.path.join(db_dir, sql_file)) as f:
+                    cur.execute(f.read())
+
+            # the empty text (insert_new_crawl leaves out fulltext_id 1)
+            cur.execute("INSERT INTO fulltext(hash, fulltext) VALUES('da39a3ee5e6b4b0d3255bfef95601890afd80709', '');")
+        con.commit()
 
 def get_latest_crawl_id():
     """ The newest registered crawl """
@@ -612,10 +627,14 @@ def process_warcs(args):
 def run(args):
     if args.crawl_id:
         c.crawl_id = args.crawl_id
-    elif not args.create_crawl:
+    elif not args.create_crawl and not args.init_db:
         c.crawl_id = get_latest_crawl_id()
 
-    if args.warc_file:
+    if args.init_db:
+        init_db(db_dir=args.init_db)
+    elif args.create_crawl:
+        create_crawl(name=args.create_crawl, year=args.year)
+    elif args.warc_file:
         process_warcs(args=args)
     elif args.insert_new_crawl == True:
         insert_new_crawl()
@@ -631,8 +650,6 @@ def run(args):
         transfer_block_lists()
     elif args.dedup_paragraphs == True:
         dedup_paragraphs()
-    elif args.create_crawl:
-        create_crawl(name=args.create_crawl, year=args.year)
     
 
 if __name__ == '__main__':
