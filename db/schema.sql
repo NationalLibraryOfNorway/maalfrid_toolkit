@@ -18,9 +18,6 @@ CREATE TABLE simhash (fulltext_id INT PRIMARY KEY REFERENCES fulltext(fulltext_i
 
 -- WARCINFO
 CREATE TABLE warcinfo(running_id SERIAL, crawl_id INT, type text, record_id text, concurrent_to text, target_uri text, date text, estimated_date text, title text, extracted_metadata jsonb, content_hash text, payload_digest text, content_type text, content_length bigint, response_mime_type text, response_status text, redirect_location text, warc_file_id int REFERENCES warc_files(warc_file_id), fulltext_id integer REFERENCES fulltext(fulltext_id)) PARTITION BY LIST(crawl_id);
-
--- CREATE PARTITIONS
-CREATE TABLE warcinfo_maalfrid_1 PARTITION OF warcinfo FOR VALUES IN (1);
 ALTER TABLE warcinfo ADD CONSTRAINT warcinfo_record_id_key UNIQUE(record_id,crawl_id);
 ALTER TABLE warcinfo ADD CONSTRAINT running_id_crawl_id PRIMARY KEY(running_id,crawl_id);
 
@@ -44,3 +41,14 @@ CREATE TABLE public.new_docs_3_bits (
 )
 PARTITION BY LIST (crawl_id);
 
+-- PARAGRAPH DEDUPLICATION PER DOMAIN (db.py --dedup_paragraphs)
+CREATE TABLE boilerplate (crawl_id INT, domainid INT REFERENCES domains(domainid), contenttype varchar(4), para_hash text, n_docs int, example text, PRIMARY KEY (crawl_id, domainid, contenttype, para_hash));
+CREATE TABLE fulltext_clean (crawl_id INT, domainid INT REFERENCES domains(domainid), contenttype varchar(4), fulltext_id INT REFERENCES fulltext(fulltext_id) ON UPDATE CASCADE ON DELETE CASCADE, removed int[], simhash numeric, PRIMARY KEY (crawl_id, domainid, fulltext_id));
+CREATE TABLE doclangs_para_clean (crawl_id INT, domainid INT, fulltext_id INT REFERENCES fulltext(fulltext_id) ON UPDATE CASCADE ON DELETE CASCADE, lang text, tokens int, paras int);
+
+CREATE TABLE public.new_docs_clean_3_bits (
+    crawl_id numeric NULL,
+    domainid numeric NULL,
+    pathid numeric NULL
+)
+PARTITION BY LIST (crawl_id);

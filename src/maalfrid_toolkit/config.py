@@ -4,8 +4,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-crawl_id = 1
-num_parallel_processes = 5
+# number of worker processe
+num_parallel_processes = int(os.getenv("MAALFRID_TOOLKIT_NUM_PROCESSES", 5))
+
+# paragraphs in at least this many documents of a domain and content type are boilerplate
+dedup_min_docs = 3
 
 # Justext options
 ## The default set of options used in Maalfrid since 2020

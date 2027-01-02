@@ -20,7 +20,11 @@ Remember to set up the .env file in the project root folder accordingly (an exam
 
 # Full pipeline: Database ingestion
 
-Prior to running this, remember to set correct crawl_id in _config.py_ and create a warcinfo_partition for that crawl.
+## Create crawl with partition
+
+```bash
+pdm run python3 -m maalfrid_toolkit.db --create_crawl test_crawl --year 2027
+```
 
 ## Extract data from WARC files and insert to DB
 
