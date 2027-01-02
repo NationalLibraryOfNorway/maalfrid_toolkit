@@ -24,7 +24,7 @@ SELECT de.domain_entity_id, p.pathid, p.crawl_id, contenttype, p.path, ft.hash,
     CASE WHEN bpe.pathid is null THEN false ELSE true END as blokkert
 FROM domain_entity de
 LEFT JOIN paths p ON p.domainid = de.domainid
-LEFT JOIN blocked_paths_entity bpe ON bpe.pathid = p.pathid
+LEFT JOIN blocked_paths_entity bpe ON bpe.pathid = p.pathid AND bpe.crawl_id = p.crawl_id
 LEFT JOIN fulltext ft ON ft.fulltext_id = p.fulltext_id
 LEFT JOIN doclangs_para lang ON lang.crawl_id = p.crawl_id AND lang.fulltext_id = p.fulltext_id
 GROUP BY de.domain_entity_id, p.pathid, p.crawl_id, p.contenttype, p.path, ft.hash, bpe.pathid;
