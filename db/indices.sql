@@ -10,3 +10,4 @@ CREATE INDEX paths_path ON paths(path);
 
 CREATE INDEX doclangs_para_fulltext_id ON doclangs_para(fulltext_id);
 CREATE INDEX _paths_domainid_pathid_ ON paths(domainid, pathid);
+CREATE INDEX doclangs_para_clean_ids ON doclangs_para_clean(crawl_id, domainid, fulltext_id);

@@ -44,3 +44,14 @@ CREATE TABLE public.new_docs_3_bits (
 )
 PARTITION BY LIST (crawl_id);
 
+-- PARAGRAPH DEDUPLICATION PER DOMAIN (db.py --dedup_paragraphs)
+CREATE TABLE boilerplate (crawl_id INT, domainid INT REFERENCES domains(domainid), contenttype varchar(4), para_hash text, n_docs int, example text, PRIMARY KEY (crawl_id, domainid, contenttype, para_hash));
+CREATE TABLE fulltext_clean (crawl_id INT, domainid INT REFERENCES domains(domainid), contenttype varchar(4), fulltext_id INT REFERENCES fulltext(fulltext_id) ON UPDATE CASCADE ON DELETE CASCADE, removed int[], simhash numeric, PRIMARY KEY (crawl_id, domainid, fulltext_id));
+CREATE TABLE doclangs_para_clean (crawl_id INT, domainid INT, fulltext_id INT REFERENCES fulltext(fulltext_id) ON UPDATE CASCADE ON DELETE CASCADE, lang text, tokens int, paras int);
+
+CREATE TABLE public.new_docs_clean_3_bits (
+    crawl_id numeric NULL,
+    domainid numeric NULL,
+    pathid numeric NULL
+)
+PARTITION BY LIST (crawl_id);

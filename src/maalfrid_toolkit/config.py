@@ -5,6 +5,8 @@ load_dotenv()
 
 crawl_id = 1
 num_parallel_processes = 5
+# paragraphs in at least this many documents of a domain and content type are boilerplate
+dedup_min_docs = 3
 
 # Justext options
 ## The default set of options used in Maalfrid since 2020

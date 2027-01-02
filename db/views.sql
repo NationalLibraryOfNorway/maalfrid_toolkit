@@ -26,7 +26,21 @@ FROM domain_entity de
 LEFT JOIN paths p ON p.domainid = de.domainid
 LEFT JOIN blocked_paths_entity bpe ON bpe.pathid = p.pathid
 LEFT JOIN fulltext ft ON ft.fulltext_id = p.fulltext_id
-LEFT JOIN doclangs_para lang ON lang.fulltext_id = p.fulltext_id
+LEFT JOIN doclangs_para lang ON lang.crawl_id = p.crawl_id AND lang.fulltext_id = p.fulltext_id
+GROUP BY de.domain_entity_id, p.pathid, p.crawl_id, p.contenttype, p.path, ft.hash, bpe.pathid;
+
+CREATE VIEW get_docs_clean AS
+SELECT de.domain_entity_id, p.pathid, p.crawl_id, p.contenttype, p.path, ft.hash,
+    sum(CASE WHEN lang.lang='nob' THEN tokens ELSE 0 END) as nob,
+    sum(CASE WHEN lang.lang='nno' THEN tokens ELSE 0 END) as nno,
+    sum(CASE WHEN lang.lang='eng' THEN tokens ELSE 0 END) as eng,
+    sum(CASE WHEN lang.lang NOT IN ('nno', 'nob', 'eng') THEN tokens ELSE 0 END) as andre,
+    CASE WHEN bpe.pathid is null THEN false ELSE true END as blokkert
+FROM domain_entity de
+LEFT JOIN paths p ON p.domainid = de.domainid
+LEFT JOIN blocked_paths_entity bpe ON bpe.pathid = p.pathid AND bpe.crawl_id = p.crawl_id
+LEFT JOIN fulltext ft ON ft.fulltext_id = p.fulltext_id
+LEFT JOIN doclangs_para_clean lang ON lang.crawl_id = p.crawl_id AND lang.domainid = p.domainid AND lang.fulltext_id = p.fulltext_id
 GROUP BY de.domain_entity_id, p.pathid, p.crawl_id, p.contenttype, p.path, ft.hash, bpe.pathid;
 
 create view show_domain_entity_relations as
