@@ -1,20 +1,16 @@
-import sys
 import argparse
-from pathlib import Path
-import hashlib
-import maalfrid_toolkit.config as c
-import maalfrid_toolkit.crawl as crawl
-import maalfrid_toolkit.warc_tools as wt
-import maalfrid_toolkit.langdet as langdet
-import maalfrid_toolkit.htmlclean as htmlclean
-from maalfrid_toolkit.simhash_docs import build_index
-from maalfrid_toolkit.utils import return_all_stop_words
 import json
-import time
-from tqdm import tqdm
 import logging
 import os
+
 from simhash import Simhash
+from tqdm import tqdm
+
+import maalfrid_toolkit.config as c
+import maalfrid_toolkit.warc_tools as wt
+from maalfrid_toolkit import langdet
+from maalfrid_toolkit.simhash_docs import build_index
+from maalfrid_toolkit.utils import return_all_stop_words
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -75,7 +71,7 @@ def aggregate_all(rows):
     print("- Bokmål:", results["nob"])
     print("- Nynorsk:", results["nno"])
     print("=", results["nno_percent"], "nynorsk")
-    print("")
+    print()
     print("English:", results["eng"])
     print("Other:", results["other"])    
 
@@ -128,7 +124,6 @@ def parse_args():
         description="Run the Målfrid pipeline on a single URL or on a WARC file")
     parser.add_argument('--url', type=str, help='A URL to process')
     parser.add_argument('--warc_file', nargs='+', help='Path/glob to a WARC file')
-    parser.add_argument('--crawl_sitemap', action='store_true', help='Use the URL as a seed for crawling (should point to a sitemap)')
     parser.add_argument( '--mode', choices=['precision', 'recall'], default='precision', help='Choose HTML content extraction mode (default: precision)' )
     parser.add_argument('--use_lenient_html_parser', action='store_true', help="Use a lenient HTML parser to fix broken HTML (more expensive).")
     parser.add_argument('--calculate_simhash', action='store_true', help="Calculate simhash for each record.")
@@ -153,17 +148,9 @@ def run(args):
 
     if args.url:
         url = args.url
-        if args.crawl_sitemap:
-            urls = crawl.sitemap_crawler(args.url)
-            for url in tqdm(urls):
-                row = process_url(url, args)
-                time.sleep(2)
-                if row:
-                    rows.append(row)
-        else:
-            row = process_url(url, args)
-            if row:
-                rows.append(row)
+        row = process_url(url, args)
+        if row:
+            rows.append(row)
 
     elif args.warc_file:
         for warc_file in args.warc_file:
